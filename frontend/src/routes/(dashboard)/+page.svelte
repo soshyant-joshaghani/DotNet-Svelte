@@ -3,6 +3,7 @@
 	import { toSameOriginApiUrl } from '$lib/config/api-url';
 	import { apiBaseUrl } from '$lib/config/backend';
 	import { authStore } from '$lib/modules/base/stores/auth';
+	import { readApi } from '$lib/modules/base/utils/api';
 	import { fetchCurrentUser } from '$lib/modules/base/utils/auth-api';
 	import { Badge } from '$lib/modules/base/ui/badge/index.js';
 	import { Button } from '$lib/modules/base/ui/button/index.js';
@@ -17,15 +18,13 @@
 	onMount(async () => {
 		try {
 			const healthRes = await fetch(toSameOriginApiUrl(`${apiBaseUrl()}/utils/health-check`));
-			health = healthRes.ok ? await healthRes.json() : false;
+			health = await readApi<boolean>(healthRes, 'Health check failed').catch(() => false);
 
 			const sampleRes = await fetch(toSameOriginApiUrl(`${apiBaseUrl()}/sample`));
-			if (sampleRes.ok) {
-				const body = (await sampleRes.json()) as { message?: string };
-				sample = body.message ?? 'ok';
-			} else {
-				sample = `HTTP ${sampleRes.status}`;
-			}
+			sample = await readApi<{ message?: string }>(sampleRes, `HTTP ${sampleRes.status}`).then(
+				(body) => body.message ?? 'ok',
+				(error: Error) => error.message
+			);
 		} catch (e) {
 			apiError = e instanceof Error ? e.message : 'Request failed';
 		}

@@ -46,24 +46,4 @@ public sealed class RedisCache(RedisConnection redis, ILogger<RedisCache> log) :
             log.LogDebug("cache delete skipped: {Message}", ex.Message);
         }
     }
-
-    public async Task DeletePrefixAsync(string prefix)
-    {
-        try
-        {
-            var mux = await redis.GetAsync();
-            var db = mux.GetDatabase();
-            foreach (var endpoint in mux.GetEndPoints())
-            {
-                var server = mux.GetServer(endpoint);
-                if (server.IsReplica) continue;
-                await foreach (var key in server.KeysAsync(db.Database, $"{prefix}*", 200))
-                    await db.KeyDeleteAsync(key);
-            }
-        }
-        catch (Exception ex)
-        {
-            log.LogDebug("cache prefix delete skipped: {Message}", ex.Message);
-        }
-    }
 }

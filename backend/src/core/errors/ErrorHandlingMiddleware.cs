@@ -1,10 +1,11 @@
 using System.Text.Json;
 using DotnetSvelte.Core.Config;
+using DotnetSvelte.Core.Http;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace DotnetSvelte.Core.Errors;
 
-public sealed record ErrorBody(string Detail);
-
+/// <summary>The only place a failure becomes a response body, whatever raised it.</summary>
 public sealed class ErrorHandlingMiddleware(
     RequestDelegate next,
     Settings settings,
@@ -19,35 +20,34 @@ public sealed class ErrorHandlingMiddleware(
         catch (Exception ex) when (!ctx.Response.HasStarted)
         {
             ctx.Response.Clear();
-            switch (ex)
+            await Write(ctx, ex switch
             {
-                case AppException app:
-                    if (app.BearerChallenge) ctx.Response.Headers.WWWAuthenticate = "Bearer";
-                    await Write(ctx, app.StatusCode, app.Detail);
-                    return;
-                case BadHttpRequestException or JsonException:
-                    await Write(ctx, 422, "Invalid request");
-                    return;
-                default:
-                    log.LogError(ex, "Unhandled exception");
-                    await Write(ctx, 500, settings.IsLocal ? ex.Message : "Internal Server Error");
-                    return;
-            }
+                AppException app => app,
+                // The parser's own text is not passed on: it describes our internals.
+                BadHttpRequestException { StatusCode: 400 } or JsonException => AppException.Invalid("Invalid request"),
+                BadHttpRequestException bad => Refused(bad.StatusCode),
+                _ => Unexpected(ex),
+            });
+            return;
         }
 
-        if (!ctx.Response.HasStarted && ctx.Response.ContentLength is null && ctx.Response.ContentType is null)
-        {
-            switch (ctx.Response.StatusCode)
-            {
-                case 404: await Write(ctx, 404, "Not Found"); break;
-                case 405: await Write(ctx, 405, "Method Not Allowed"); break;
-            }
-        }
+        // Routing refuses a request (404, 405, 415) without writing a body.
+        if (ctx.Response is { HasStarted: false, StatusCode: >= 400, ContentLength: null, ContentType: null })
+            await Write(ctx, Refused(ctx.Response.StatusCode));
     }
 
-    private static Task Write(HttpContext ctx, int status, string detail)
+    private static AppException Refused(int status) => new(status, ReasonPhrases.GetReasonPhrase(status));
+
+    private AppException Unexpected(Exception ex)
     {
-        ctx.Response.StatusCode = status;
-        return ctx.Response.WriteAsJsonAsync(new ErrorBody(detail), Json.Options);
+        log.LogError(ex, "Unhandled exception");
+        return new AppException(500, settings.IsLocal ? ex.Message : "Internal Server Error");
+    }
+
+    private static Task Write(HttpContext ctx, AppException error)
+    {
+        if (error.BearerChallenge) ctx.Response.Headers.WWWAuthenticate = "Bearer";
+        ctx.Response.StatusCode = error.StatusCode;
+        return ctx.Response.WriteAsJsonAsync(ApiEnvelope.Failure(error), Json.Options);
     }
 }

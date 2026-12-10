@@ -7,7 +7,7 @@ src/core/                    config, db (EF Core + SQL migrator), cache, jobs, s
 src/modules/apps/sample/     notes CRUD with Redis read-cache
 src/modules/base/auth|users/ login, /me, admin user management
 src/modules/system/          health-check, private (local only)
-worker/                      BRPOP worker for the foxg:jobs Redis list
+worker/                      runs the jobs queued in Redis
 migrations/                  plain SQL, applied at startup into schema_migrations
 ```
 
@@ -20,6 +20,6 @@ dotnet test backend/DotnetSvelte.sln    # tests use in-memory fakes, no Postgres
 ```
 
 Configuration comes from environment variables, then the first `.env` found in `.`, `..`, `../..`.
-Docs: `/docs` (Swagger UI), `/sdoc` (Scalar), `/api/v1/openapi.json`.
+Docs: `/docs` (Swagger UI), `/sdoc` (Scalar), `/api/v1/openapi.json`, served when `ENVIRONMENT=local` or `EXPOSE_API_DOCS=true`.
 
 Swap a store by registering another implementation of `IUserRepository`, `INoteRepository`, `ICache` or `IJobQueue` in `Bootstrap.AddFoxg`.

@@ -29,11 +29,4 @@ public sealed class InMemoryCache : ICache
         foreach (var key in keys) _items.TryRemove(key, out _);
         return Task.CompletedTask;
     }
-
-    public Task DeletePrefixAsync(string prefix)
-    {
-        foreach (var key in _items.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)))
-            _items.TryRemove(key, out _);
-        return Task.CompletedTask;
-    }
 }

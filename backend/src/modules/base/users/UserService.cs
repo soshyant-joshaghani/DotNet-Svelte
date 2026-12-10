@@ -17,7 +17,8 @@ public sealed class UserService(IUserRepository users, INoteRepository notes)
     {
         data.Validate();
         if (await users.GetByEmailAsync(data.Email) is not null)
-            throw AppException.BadRequest("The user with this email already exists in the system.");
+            throw AppException.BadRequest(
+                "The user with this email already exists in the system.", UserResponseCodes.EmailTaken);
 
         var user = new User
         {
@@ -49,7 +50,7 @@ public sealed class UserService(IUserRepository users, INoteRepository notes)
         {
             var existing = await users.GetByEmailAsync(data.Email);
             if (existing is not null && existing.Id != id)
-                throw AppException.Conflict("User with this email already exists");
+                throw AppException.Conflict("User with this email already exists", UserResponseCodes.EmailTaken);
             user.Email = data.Email;
         }
         if (data.Password is not null) user.HashedPassword = PasswordHasher.Hash(data.Password);

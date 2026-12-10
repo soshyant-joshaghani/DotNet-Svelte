@@ -84,16 +84,8 @@ public sealed class FakeJobQueue : IJobQueue
 
 public class TestApp : WebApplicationFactory<Program>
 {
-    private readonly string _environment;
-
-    public TestApp() : this("local")
-    {
-    }
-
-    protected TestApp(string environment) => _environment = environment;
-
     public const string AdminEmail = "admin@example.com";
-    public const string AdminPassword = "Admin@1234";
+    public const string AdminPassword = "Test-admin-password-1";
 
     public FakeUserRepository Users { get; } = new();
     public FakeNoteRepository Notes { get; } = new();
@@ -102,7 +94,7 @@ public class TestApp : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseSetting("ENVIRONMENT", _environment);
+        builder.UseSetting("ENVIRONMENT", "local");
         builder.UseSetting("SECRET_KEY", "test-secret-key-not-for-production");
         builder.UseSetting("FIRST_SUPERUSER", AdminEmail);
         builder.UseSetting("FIRST_SUPERUSER_PASSWORD", AdminPassword);
@@ -158,13 +150,32 @@ public class TestApp : WebApplicationFactory<Program>
     }
 }
 
-public sealed class StagingApp() : TestApp("staging");
+/// <summary>The test app with some settings changed.</summary>
+public sealed class ConfiguredApp(params (string Key, string Value)[] settings) : TestApp
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        foreach (var (key, value) in settings) builder.UseSetting(key, value);
+    }
+}
 
 public static class HttpExtensions
 {
-    public static async Task<JsonElement> JsonAsync(this HttpResponseMessage response) =>
-        await response.Content.ReadFromJsonAsync<JsonElement>();
+    public static Task<JsonElement> BodyAsync(this HttpResponseMessage response) =>
+        response.Content.ReadFromJsonAsync<JsonElement>();
 
+    /// <summary>The payload of a successful envelope; any other body as it is.</summary>
+    public static async Task<JsonElement> JsonAsync(this HttpResponseMessage response)
+    {
+        var body = await response.BodyAsync();
+        return body.ValueKind == JsonValueKind.Object
+               && body.TryGetProperty("code", out var code) && code.ValueEquals("SUCCESS")
+            ? body.GetProperty("data")
+            : body;
+    }
+
+    /// <summary>The message of a failure.</summary>
     public static async Task<string> DetailAsync(this HttpResponseMessage response) =>
-        (await response.JsonAsync()).GetProperty("detail").GetString()!;
+        (await response.BodyAsync()).GetProperty("meta").GetProperty("message").GetString()!;
 }

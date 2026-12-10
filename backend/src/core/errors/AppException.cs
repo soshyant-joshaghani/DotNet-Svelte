@@ -1,17 +1,30 @@
 namespace DotnetSvelte.Core.Errors;
 
-public class AppException(int statusCode, string detail, bool bearerChallenge = false) : Exception(detail)
+/// <summary>
+/// Every deliberate failure. <c>ErrorHandlingMiddleware</c> writes it as the error envelope: pass <c>code</c> when a
+/// client has to tell this failure from others with the same status, and <c>field</c> when one input is at fault.
+/// </summary>
+public sealed class AppException(
+    int statusCode,
+    string detail,
+    string? code = null,
+    string? field = null,
+    IReadOnlyDictionary<string, object?>? details = null,
+    bool bearerChallenge = false) : Exception(detail)
 {
     public int StatusCode { get; } = statusCode;
     public string Detail { get; } = detail;
+    public string Code { get; } = code ?? ResponseCodes.FromStatus(statusCode);
+    public string? Field { get; } = field;
+    public IReadOnlyDictionary<string, object?>? Details { get; } = details;
     public bool BearerChallenge { get; } = bearerChallenge;
 
-    public static AppException BadRequest(string detail) => new(400, detail);
-    public static AppException NotAuthenticated() => new(401, "Not authenticated", true);
-    public static AppException InvalidCredentials() => new(401, "Could not validate credentials", true);
+    public static AppException BadRequest(string detail, string? code = null) => new(400, detail, code);
+    public static AppException NotAuthenticated() => new(401, "Not authenticated", bearerChallenge: true);
+    public static AppException InvalidCredentials() => new(401, "Could not validate credentials", bearerChallenge: true);
     public static AppException Forbidden(string detail) => new(403, detail);
     public static AppException NotFound(string detail) => new(404, detail);
-    public static AppException Conflict(string detail) => new(409, detail);
-    public static AppException Invalid(string detail) => new(422, detail);
+    public static AppException Conflict(string detail, string? code = null) => new(409, detail, code);
+    public static AppException Invalid(string detail, string? field = null) => new(422, detail, field: field);
     public static AppException Unavailable(string detail) => new(503, detail);
 }

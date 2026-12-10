@@ -15,4 +15,4 @@ dotnet-svelte/
 
 Request flow: Router (minimal API group) → Service → Repository (interface, EF Core) → PostgreSQL. The API is `backend/src`. The worker is `backend/worker` and reuses the API's `core`.
 
-Routes speak the [wire contract](../../../../CONTRACT.md): `/api/v1`, `snake_case` JSON, `{"detail": "..."}` errors, form login, JWT HS256. Data is PostgreSQL with the Fast schema. Redis is the cache and the job queue. Both degrade softly: a missing Redis never fails a request.
+Routes speak the [wire contract](../../../../CONTRACT.md): `/api/v1`, `snake_case` JSON, [`{code, data, meta}` responses](api-contract.md), form login, JWT HS256. Data is PostgreSQL with the Fast schema. Redis is the cache and the job queue. Both degrade softly: a missing Redis never fails a request.

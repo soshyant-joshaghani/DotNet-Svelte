@@ -1,9 +1,10 @@
 using System.Text.Json;
+using DotnetSvelte.Core.Jobs;
 
 namespace DotnetSvelte.Worker;
 
-/// <summary>Task registry: add new background tasks to the dictionary by name.</summary>
-public sealed class JobTasks
+/// <summary>Add a background task to the dictionary by name. It must be safe to run twice.</summary>
+public sealed class JobTasks : IJobTasks
 {
     private readonly Dictionary<string, Func<JsonElement, Task>> _tasks;
 

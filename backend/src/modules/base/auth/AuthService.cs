@@ -11,8 +11,8 @@ public sealed class AuthService(IUserRepository users, JwtTokenService tokens, S
     {
         var user = await users.GetByEmailAsync(email);
         if (user is null || !PasswordHasher.Verify(password, user.HashedPassword))
-            throw AppException.BadRequest("Incorrect email or password");
-        if (!user.IsActive) throw AppException.BadRequest("Inactive user");
+            throw AppException.BadRequest("Incorrect email or password", AuthResponseCodes.BadCredentials);
+        if (!user.IsActive) throw AppException.BadRequest("Inactive user", AuthResponseCodes.InactiveUser);
 
         return new Token(tokens.Create(user.Id, TimeSpan.FromMinutes(settings.AccessTokenExpireMinutes)));
     }

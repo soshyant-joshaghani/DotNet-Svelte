@@ -14,12 +14,6 @@ public sealed class NoteService(INoteRepository notes, ICache cache)
     private static string ListKey(Guid owner) => $"{Prefix}list:{owner}";
     private static string NoteKey(Guid owner, Guid id) => $"{Prefix}note:{owner}:{id}";
 
-    private async Task InvalidateOwnerAsync(Guid owner)
-    {
-        await cache.DeletePrefixAsync(ListKey(owner));
-        await cache.DeletePrefixAsync($"{Prefix}note:{owner}:");
-    }
-
     public async Task<IReadOnlyList<NotePublic>> ListAsync(User user)
     {
         var key = ListKey(user.Id);
@@ -48,7 +42,7 @@ public sealed class NoteService(INoteRepository notes, ICache cache)
         await notes.AddAsync(note);
 
         var result = NotePublic.From(note);
-        await InvalidateOwnerAsync(user.Id);
+        await cache.DeleteAsync(ListKey(user.Id));
         await cache.SetAsync(NoteKey(user.Id, note.Id), result, NoteTtl);
         return result;
     }
@@ -85,7 +79,7 @@ public sealed class NoteService(INoteRepository notes, ICache cache)
         }
 
         var result = NotePublic.From(note);
-        await InvalidateOwnerAsync(user.Id);
+        await cache.DeleteAsync(ListKey(user.Id));
         await cache.SetAsync(NoteKey(user.Id, id), result, NoteTtl);
         return result;
     }
@@ -94,8 +88,7 @@ public sealed class NoteService(INoteRepository notes, ICache cache)
     {
         var note = await Owned(user, id);
         await notes.DeleteAsync(note);
-        await cache.DeleteAsync(NoteKey(user.Id, id));
-        await InvalidateOwnerAsync(user.Id);
+        await cache.DeleteAsync(NoteKey(user.Id, id), ListKey(user.Id));
     }
 
     private async Task<Note> Owned(User user, Guid id)
@@ -110,6 +103,6 @@ public sealed class NoteService(INoteRepository notes, ICache cache)
     {
         Validate.Length(title, "title", 0, 255);
         var trimmed = title.Trim();
-        return trimmed.Length == 0 ? throw AppException.Invalid("Title cannot be empty") : trimmed;
+        return trimmed.Length == 0 ? throw AppException.Invalid("Title cannot be empty", "title") : trimmed;
     }
 }

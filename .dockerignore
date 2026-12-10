@@ -6,5 +6,6 @@
 .env
 __ctrl__/.venv
 __ctrl__/.run
+backups
 letsencrypt
 

@@ -9,7 +9,9 @@ public sealed class Settings
     public string SecretKey { get; init; } = "changethis";
     public int AccessTokenExpireMinutes { get; init; } = 60 * 24 * 8;
     public string FrontendHost { get; init; } = "http://dashboard.localhost";
-    public string Environment { get; init; } = "local";
+    /// <summary>Unset means production, so a server that forgets it gets the strict behaviour.</summary>
+    public string Environment { get; init; } = "production";
+    public bool ExposeApiDocs { get; init; }
     public IReadOnlyList<string> BackendCorsOrigins { get; init; } = [];
     public string ProjectName { get; init; } = "dotnet-svelte";
 
@@ -18,6 +20,9 @@ public sealed class Settings
     public string PostgresUser { get; init; } = "postgres";
     public string PostgresPassword { get; init; } = "";
     public string PostgresDb { get; init; } = "";
+    public int PostgresMaxPoolSize { get; init; } = 20;
+    /// <summary>Seconds one command may run; 0 for no limit.</summary>
+    public int PostgresCommandTimeout { get; init; } = 60;
 
     public string RedisHost { get; init; } = "localhost";
     public int RedisPort { get; init; } = 6379;
@@ -32,6 +37,8 @@ public sealed class Settings
 
     public bool IsLocal => Environment == "local";
 
+    public bool ApiDocsEnabled => IsLocal || ExposeApiDocs;
+
     public IReadOnlyList<string> AllCorsOrigins =>
         [.. BackendCorsOrigins.Select(o => o.TrimEnd('/')), FrontendHost.TrimEnd('/')];
 
@@ -42,6 +49,8 @@ public sealed class Settings
         Username = PostgresUser,
         Password = PostgresPassword,
         Database = PostgresDb,
+        MaxPoolSize = PostgresMaxPoolSize,
+        CommandTimeout = PostgresCommandTimeout,
     }.ConnectionString;
 
     public static Settings From(IConfiguration c)
@@ -57,7 +66,8 @@ public sealed class Settings
             SecretKey = Str("SECRET_KEY", "changethis"),
             AccessTokenExpireMinutes = Int("ACCESS_TOKEN_EXPIRE_MINUTES", 60 * 24 * 8),
             FrontendHost = Str("FRONTEND_HOST", "http://dashboard.localhost"),
-            Environment = Str("ENVIRONMENT", "local"),
+            Environment = Str("ENVIRONMENT", "production"),
+            ExposeApiDocs = Str("EXPOSE_API_DOCS", "").ToLowerInvariant() is "1" or "true" or "yes",
             BackendCorsOrigins = Str("BACKEND_CORS_ORIGINS", "")
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             ProjectName = Str("PROJECT_NAME", "dotnet-svelte"),
@@ -66,6 +76,8 @@ public sealed class Settings
             PostgresUser = Str("POSTGRES_USER", "postgres"),
             PostgresPassword = Str("POSTGRES_PASSWORD", ""),
             PostgresDb = Str("POSTGRES_DB", ""),
+            PostgresMaxPoolSize = Int("POSTGRES_MAX_POOL_SIZE", 20),
+            PostgresCommandTimeout = Int("POSTGRES_COMMAND_TIMEOUT", 60),
             RedisHost = Str("REDIS_HOST", "localhost"),
             RedisPort = Int("REDIS_PORT", 6379),
             RedisDb = Int("REDIS_DB", 0),
@@ -77,12 +89,19 @@ public sealed class Settings
         };
     }
 
+    // Values that ship in a repository, so anyone can know them.
+    private static readonly string[] PlaceholderSecrets =
+        ["changethis", "change-me", "local-dev-only-replace-with-secrets-token-urlsafe-32"];
+    private static readonly string[] PlaceholderPasswords = ["changethis", "change-me", "Admin@1234"];
+    private const int MinSecretLength = 32;
+
     public void EnsureSecure()
     {
         if (IsLocal) return;
-        if (SecretKey == "changethis")
-            throw new InvalidOperationException("SECRET_KEY must be set outside ENVIRONMENT=local");
-        if (FirstSuperuserPassword == "changethis")
-            throw new InvalidOperationException("FIRST_SUPERUSER_PASSWORD must be set outside ENVIRONMENT=local");
+        if (PlaceholderSecrets.Contains(SecretKey) || SecretKey.Length < MinSecretLength)
+            throw new InvalidOperationException(
+                $"SECRET_KEY must be your own, at least {MinSecretLength} characters, outside ENVIRONMENT=local");
+        if (PlaceholderPasswords.Contains(FirstSuperuserPassword))
+            throw new InvalidOperationException("FIRST_SUPERUSER_PASSWORD must be your own outside ENVIRONMENT=local");
     }
 }

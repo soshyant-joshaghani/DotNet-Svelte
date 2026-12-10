@@ -46,6 +46,8 @@ public static class OpenApiSetup
                 }
                 return Task.CompletedTask;
             });
+
+            options.AddEnvelope();
         });
         return services;
     }

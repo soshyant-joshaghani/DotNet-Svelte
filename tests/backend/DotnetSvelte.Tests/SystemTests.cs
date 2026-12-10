@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using DotnetSvelte.Core.Config;
+using Microsoft.Extensions.Configuration;
 
 namespace DotnetSvelte.Tests;
 
@@ -15,7 +17,7 @@ public class SystemTests : IClassFixture<TestApp>
         var response = await _app.CreateClient().GetAsync("/api/v1/utils/health-check");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("true", await response.Content.ReadAsStringAsync());
+        Assert.True((await response.JsonAsync()).GetBoolean());
     }
 
     [Fact]
@@ -89,7 +91,7 @@ public class SystemTests : IClassFixture<TestApp>
     [Fact]
     public async Task PrivateRoutes_OutsideLocal_AreNotMapped()
     {
-        await using var app = new StagingApp();
+        await using var app = new ConfiguredApp(("ENVIRONMENT", "staging"));
         var client = app.CreateClient();
 
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/private/ping")).StatusCode);
@@ -97,21 +99,32 @@ public class SystemTests : IClassFixture<TestApp>
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/utils/health-check")).StatusCode);
     }
 
-    [Fact]
-    public async Task Staging_RefusesDefaultSecrets()
+    [Theory]
+    [InlineData("/docs")]
+    [InlineData("/sdoc")]
+    [InlineData("/api/v1/openapi.json")]
+    public async Task Docs_OutsideLocal_AreHiddenUnlessAskedFor(string path)
     {
-        await using var app = new DefaultSecretsApp();
+        await using var hidden = new ConfiguredApp(("ENVIRONMENT", "production"));
+        await using var exposed = new ConfiguredApp(("ENVIRONMENT", "production"), ("EXPOSE_API_DOCS", "true"));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await hidden.CreateClient().GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await exposed.CreateClient().GetAsync(path)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("SECRET_KEY", "changethis")]
+    [InlineData("SECRET_KEY", "local-dev-only-replace-with-secrets-token-urlsafe-32")]
+    [InlineData("SECRET_KEY", "too-short")]
+    [InlineData("FIRST_SUPERUSER_PASSWORD", "Admin@1234")]
+    public async Task OutsideLocal_RefusesSecretsAnyoneCouldKnow(string setting, string value)
+    {
+        await using var app = new ConfiguredApp(("ENVIRONMENT", "production"), (setting, value));
 
         Assert.Throws<InvalidOperationException>(() => app.CreateClient());
     }
 
-    private sealed class DefaultSecretsApp : TestApp
-    {
-        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
-        {
-            base.ConfigureWebHost(builder);
-            builder.UseSetting("ENVIRONMENT", "production");
-            builder.UseSetting("SECRET_KEY", "changethis");
-        }
-    }
+    [Fact]
+    public void AnUnsetEnvironment_IsProduction() =>
+        Assert.Equal("production", Settings.From(new ConfigurationBuilder().Build()).Environment);
 }

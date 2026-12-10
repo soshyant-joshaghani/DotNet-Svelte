@@ -6,72 +6,75 @@ using StackExchange.Redis;
 
 namespace DotnetSvelte.Worker;
 
-/// <summary>BRPOP loop over the shared Redis list; failed jobs are re-pushed with an incremented attempt.</summary>
-public sealed class JobWorker(RedisConnection redis, JobTasks tasks, ILogger<JobWorker> log) : BackgroundService
+/// <summary>Claims one job at a time, runs it, and records what became of it.</summary>
+public sealed class JobWorker(RedisConnection redis, JobProcessor processor, ILogger<JobWorker> log) : BackgroundService
 {
+    private static readonly TimeSpan NotDuePause = TimeSpan.FromMilliseconds(500);
+
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         log.LogInformation("worker listening on {Queue}", JobProtocol.QueueKey);
+        var reclaimed = false;
 
         while (!stop.IsCancellationRequested)
         {
             try
             {
                 var db = await redis.GetDatabaseAsync();
-                var popped = await db.ExecuteAsync("BRPOP", JobProtocol.QueueKey, 5);
-                if (popped.IsNull) continue;
-
-                var payload = (string?)((RedisResult[])popped!)[1];
-                if (payload is not null) await HandleAsync(db, payload);
+                if (!reclaimed)
+                {
+                    await ReclaimAsync(db);
+                    reclaimed = true;
+                }
+                await ClaimAndRunAsync(db, stop);
             }
             catch (Exception ex) when (!stop.IsCancellationRequested)
             {
                 log.LogWarning("redis unavailable: {Message}", ex.Message);
                 await Task.Delay(TimeSpan.FromSeconds(2), stop);
             }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
         }
     }
 
-    private async Task HandleAsync(IDatabase db, string payload)
+    /// <summary>A job still in the working list when a worker starts was held by one that is gone.</summary>
+    private async Task ReclaimAsync(IDatabase db)
     {
-        JobMessage? job;
-        try
-        {
-            job = JsonSerializer.Deserialize<JobMessage>(payload, Json.Options);
-        }
-        catch (JsonException ex)
-        {
-            log.LogError("dropping malformed job: {Message}", ex.Message);
-            return;
-        }
+        var count = 0;
+        while (!(await db.ListMoveAsync(JobProtocol.WorkingKey, JobProtocol.QueueKey, ListSide.Right, ListSide.Left)).IsNull)
+            count++;
+        if (count > 0) log.LogWarning("re-queued {Count} job(s) a previous worker did not finish", count);
+    }
 
-        if (job is null || !tasks.TryGet(job.Task, out var run))
-        {
-            log.LogWarning("dropping job with unknown task {Task}", job?.Task);
-            return;
-        }
+    private async Task ClaimAndRunAsync(IDatabase db, CancellationToken stop)
+    {
+        var claimed = await db.ExecuteAsync(
+            "BLMOVE", JobProtocol.QueueKey, JobProtocol.WorkingKey, "RIGHT", "LEFT", JobProtocol.ClaimTimeoutSeconds);
+        if (claimed.IsNull) return;
 
-        try
-        {
-            await run(job.Args);
-        }
-        catch (Exception ex)
-        {
-            var attempt = (job.Attempt ?? 0) + 1;
-            if (attempt > JobProtocol.MaxRetries)
-            {
-                log.LogError(ex, "job {Id} ({Task}) failed {Attempt} times, dropping", job.Id, job.Task, attempt);
-                return;
-            }
+        var payload = (string)claimed!;
+        var outcome = await processor.ProcessAsync(payload);
+        await SettleAsync(db, payload, outcome);
+        if (outcome is JobOutcome.NotDue) await Task.Delay(NotDuePause, stop);
+    }
 
-            log.LogWarning("job {Id} ({Task}) failed: {Message}; retry {Attempt}/{Max}",
-                job.Id, job.Task, ex.Message, attempt, JobProtocol.MaxRetries);
-            await db.ListLeftPushAsync(JobProtocol.QueueKey,
-                JsonSerializer.Serialize(job with { Attempt = attempt }, Json.Options));
+    /// <summary>Moves the job on and releases the claim in one MULTI, so it is never in neither place.</summary>
+    private static async Task SettleAsync(IDatabase db, string claimed, JobOutcome outcome)
+    {
+        var multi = db.CreateTransaction();
+        switch (outcome)
+        {
+            case JobOutcome.NotDue:
+                _ = multi.ListLeftPushAsync(JobProtocol.QueueKey, claimed);
+                break;
+            case JobOutcome.Retry retry:
+                _ = multi.ListLeftPushAsync(JobProtocol.QueueKey, JsonSerializer.Serialize(retry.Job, Json.Options));
+                break;
+            case JobOutcome.Dead dead:
+                _ = multi.ListLeftPushAsync(JobProtocol.DeadKey, dead.Payload);
+                _ = multi.ListTrimAsync(JobProtocol.DeadKey, 0, JobProtocol.DeadKeep - 1);
+                break;
         }
+        _ = multi.ListRemoveAsync(JobProtocol.WorkingKey, claimed, 1);
+        await multi.ExecuteAsync();
     }
 }

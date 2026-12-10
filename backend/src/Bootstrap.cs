@@ -2,6 +2,7 @@ using DotnetSvelte.Core.Cache;
 using DotnetSvelte.Core.Config;
 using DotnetSvelte.Core.Db;
 using DotnetSvelte.Core.Errors;
+using DotnetSvelte.Core.Http;
 using DotnetSvelte.Core.Jobs;
 using DotnetSvelte.Core.OpenApi;
 using DotnetSvelte.Core.Security;
@@ -23,6 +24,8 @@ public static class Bootstrap
         services.AddSingleton(sp => Settings.From(sp.GetRequiredService<IConfiguration>()));
         services.ConfigureHttpJsonOptions(o => Json.Configure(o.SerializerOptions));
         services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
+        // Scopes carry the request id onto each log line.
+        services.AddLogging(logging => logging.AddSimpleConsole(o => o.IncludeScopes = true));
 
         services.AddCors();
         services.AddOptions<CorsOptions>().Configure<Settings>((cors, settings) =>
@@ -30,7 +33,8 @@ public static class Bootstrap
                 .WithOrigins([.. settings.AllCorsOrigins])
                 .AllowCredentials()
                 .AllowAnyMethod()
-                .AllowAnyHeader()));
+                .AllowAnyHeader()
+                .WithExposedHeaders(RequestId.Header)));
 
         services.AddSingleton(sp => new RedisConnection(sp.GetRequiredService<Settings>()));
         services.AddSingleton<ICache, RedisCache>();
@@ -55,14 +59,18 @@ public static class Bootstrap
         var settings = app.Services.GetRequiredService<Settings>();
         settings.EnsureSecure();
 
+        app.UseMiddleware<RequestIdMiddleware>();
         app.UseMiddleware<ErrorHandlingMiddleware>();
         app.UseCors();
         app.UseMiddleware<AuthMiddleware>();
 
-        app.MapFoxgOpenApi(settings);
-        app.MapDocs(settings);
+        if (settings.ApiDocsEnabled)
+        {
+            app.MapFoxgOpenApi(settings);
+            app.MapDocs(settings);
+        }
 
-        var api = app.MapGroup(settings.ApiV1Str);
+        var api = app.MapGroup(settings.ApiV1Str).AddEndpointFilter<EnvelopeFilter>();
         api.MapSystem();
         if (settings.IsLocal) api.MapPrivate();
         api.MapAuth();

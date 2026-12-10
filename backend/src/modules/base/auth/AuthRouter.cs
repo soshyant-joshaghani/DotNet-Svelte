@@ -1,4 +1,5 @@
 using DotnetSvelte.Core.Errors;
+using DotnetSvelte.Core.Http;
 using DotnetSvelte.Modules.Base.Users;
 
 namespace DotnetSvelte.Modules.Base.Auth;
@@ -21,6 +22,8 @@ public static class AuthRouter
                 return await auth.LoginAsync(username.ToString(), password.ToString());
             })
             .Accepts<LoginForm>("application/x-www-form-urlencoded")
+            // RFC 6749 fixes the token response, and Swagger's Authorize button reads it.
+            .ExcludeFromEnvelope()
             .WithName("auth_login_access_token");
 
         group.MapGet("/me", (HttpContext http) => UserPublic.From(http.CurrentUser()))

@@ -1,6 +1,5 @@
 import { apiBaseUrl } from '$lib/config/backend';
-import { ApiError } from '$lib/modules/base/utils/api-error';
-import { formatApiError } from '$lib/modules/base/utils/auth-api';
+import { readApi } from '$lib/modules/base/utils/api';
 import { authFetch } from '$lib/modules/base/utils/auth-fetch';
 
 export type ManagedUser = {
@@ -21,16 +20,10 @@ function parseUser(data: Record<string, unknown>): ManagedUser {
 	};
 }
 
-async function parseApiError(res: Response, fallback: string): Promise<never> {
-	const body = await res.json().catch(() => ({}));
-	throw new ApiError(formatApiError(body.detail, fallback), res.status);
-}
-
 export async function listUsers(token: string): Promise<ManagedUser[]> {
 	const res = await authFetch(token, `${apiBaseUrl()}/base/users/admin`);
-	if (!res.ok) return parseApiError(res, 'Failed to load users');
-	const body = await res.json();
-	return (body.data as Record<string, unknown>[]).map(parseUser);
+	const list = await readApi<{ data: Record<string, unknown>[] }>(res, 'Failed to load users');
+	return list.data.map(parseUser);
 }
 
 export async function createUser(
@@ -48,8 +41,7 @@ export async function createUser(
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(data)
 	});
-	if (!res.ok) return parseApiError(res, 'Failed to create user');
-	return parseUser(await res.json());
+	return parseUser(await readApi<Record<string, unknown>>(res, 'Failed to create user'));
 }
 
 export async function updateUser(
@@ -68,13 +60,12 @@ export async function updateUser(
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(data)
 	});
-	if (!res.ok) return parseApiError(res, 'Failed to update user');
-	return parseUser(await res.json());
+	return parseUser(await readApi<Record<string, unknown>>(res, 'Failed to update user'));
 }
 
 export async function deleteUser(token: string, userId: string): Promise<void> {
 	const res = await authFetch(token, `${apiBaseUrl()}/base/users/${userId}/admin`, {
 		method: 'DELETE'
 	});
-	if (!res.ok) return parseApiError(res, 'Failed to delete user');
+	await readApi(res, 'Failed to delete user');
 }

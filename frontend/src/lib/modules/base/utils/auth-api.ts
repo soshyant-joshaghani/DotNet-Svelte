@@ -2,27 +2,12 @@ import { browser } from '$app/environment';
 import { toSameOriginApiUrl } from '$lib/config/api-url';
 import { apiBaseUrl } from '$lib/config/backend';
 import type { AuthUser } from '$lib/modules/base/stores/auth';
+import { readApi } from '$lib/modules/base/utils/api';
 import { authFetch } from '$lib/modules/base/utils/auth-fetch';
-
-export function formatApiError(detail: unknown, fallback: string): string {
-	if (typeof detail === 'string') return detail;
-	if (Array.isArray(detail)) {
-		return detail
-			.map((item) => {
-				if (typeof item === 'object' && item && 'msg' in item) {
-					return String((item as { msg: unknown }).msg);
-				}
-				return String(item);
-			})
-			.join(', ');
-	}
-	return fallback;
-}
 
 export async function fetchCurrentUser(token: string): Promise<AuthUser> {
 	const res = await authFetch(token, `${apiBaseUrl()}/base/login/me`);
-	if (!res.ok) throw new Error('Failed to fetch user profile');
-	return res.json();
+	return readApi(res, 'Failed to fetch user profile');
 }
 
 export async function loginWithPassword(email: string, password: string): Promise<string> {
@@ -36,13 +21,8 @@ export async function loginWithPassword(email: string, password: string): Promis
 		body: formData.toString()
 	});
 
-	if (!response.ok) {
-		const data = await response.json().catch(() => ({}));
-		throw new Error(formatApiError(data.detail, 'Invalid email or password'));
-	}
-
-	const { access_token } = await response.json();
-	return access_token as string;
+	const token = await readApi<{ access_token: string }>(response, 'Invalid email or password');
+	return token.access_token;
 }
 
 export async function signupWithPrivateRoute(
@@ -61,9 +41,5 @@ export async function signupWithPrivateRoute(
 			...(fullName?.trim() ? { full_name: fullName.trim() } : {})
 		})
 	});
-
-	if (!response.ok) {
-		const data = await response.json().catch(() => ({}));
-		throw new Error(formatApiError(data.detail, 'Sign up failed'));
-	}
+	await readApi(response, 'Sign up failed');
 }
