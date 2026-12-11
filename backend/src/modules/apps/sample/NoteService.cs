@@ -103,6 +103,6 @@ public sealed class NoteService(INoteRepository notes, ICache cache)
     {
         Validate.Length(title, "title", 0, 255);
         var trimmed = title.Trim();
-        return trimmed.Length == 0 ? throw AppException.Invalid("Title cannot be empty", "title") : trimmed;
+        return trimmed.Length == 0 ? throw AppException.Invalid("Title cannot be empty", field: "title") : trimmed;
     }
 }

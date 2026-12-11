@@ -9,6 +9,9 @@ public static class OpenApiSetup
 {
     public const string SchemeName = "OAuth2PasswordBearer";
 
+    /// <summary>The document name AddOpenApi registers under; the dump command looks the provider up by it.</summary>
+    public const string DocumentName = "v1";
+
     public static IServiceCollection AddFoxgOpenApi(this IServiceCollection services)
     {
         services.AddOpenApi(options =>
@@ -31,6 +34,8 @@ public static class OpenApiSetup
                         },
                     },
                 };
+                // The response envelope, the error body and the code catalogue: what every answer actually looks like.
+                EnvelopeDocs.Describe(document);
                 return Task.CompletedTask;
             });
 
@@ -44,10 +49,11 @@ public static class OpenApiSetup
                         [new OpenApiSecuritySchemeReference(SchemeName, context.Document)] = [],
                     });
                 }
+                // The routes return their DTOs and the endpoint filter wraps them, so the specification has to be
+                // told: without this every generated client would be wrong about the shape of a success.
+                EnvelopeDocs.Envelope(operation, context);
                 return Task.CompletedTask;
             });
-
-            options.AddEnvelope();
         });
         return services;
     }

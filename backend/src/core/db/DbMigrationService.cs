@@ -14,7 +14,16 @@ public sealed class DbMigrationService(Settings settings, IConfiguration config,
 {
     private const long AdvisoryLockKey = 727_274_001;
 
-    private sealed record Migration(string Name, string Sql, string Checksum);
+    /// <summary>
+    /// Development and disposable hosts only. Migration files there are edited in place, which a database that already
+    /// ran them never sees. Set to this database's own name (<c>POSTGRES_DB</c>), the next start in which a migration
+    /// file has drifted from what was applied drops every table and applies the files from scratch. It is asked only
+    /// once drift has been found, so a host that carries the variable by mistake keeps its data until a migration
+    /// changes. A host whose data matters never sets it: there, drift stops the start (see <see cref="Verify"/>).
+    /// </summary>
+    public const string ResetVariable = "DB_RESET_ON_MIGRATION_CHANGE";
+
+    internal sealed record Migration(string Name, string Sql, string Checksum);
 
     public async Task StartAsync(CancellationToken ct)
     {
@@ -31,7 +40,15 @@ public sealed class DbMigrationService(Settings settings, IConfiguration config,
             ct);
 
         var applied = await AppliedAsync(conn, ct);
-        Verify(files, applied);
+        var drift = Drift(files, applied);
+        if (drift.Count > 0 && ResetAllowed(config[ResetVariable], settings.PostgresDb))
+        {
+            await ResetAsync(conn, drift, files.Count, ct);
+            applied.Clear();
+            drift = [];
+        }
+
+        Verify(files, applied, drift);
         foreach (var file in files.Where(f => !applied.ContainsKey(f.Name)))
             await ApplyAsync(conn, file, ct);
     }
@@ -65,24 +82,78 @@ public sealed class DbMigrationService(Settings settings, IConfiguration config,
         return applied;
     }
 
+    /// <summary>
+    /// The applied migrations this database can no longer be derived from: a file whose text changed after it ran, and
+    /// a file recorded as applied that is not on disk any more (renumbered, merged or deleted). Both leave the database
+    /// on a shape the files no longer describe.
+    /// </summary>
+    internal static List<string> Drift(IEnumerable<Migration> files, IReadOnlyDictionary<string, string> applied)
+    {
+        var onDisk = files.ToDictionary(f => f.Name, f => f.Checksum, StringComparer.Ordinal);
+        var drift = new List<string>();
+        foreach (var name in applied.Keys.OrderBy(n => n, StringComparer.Ordinal))
+        {
+            if (!onDisk.TryGetValue(name, out var checksum)) drift.Add($"{name} (no longer on disk)");
+            else if (applied[name] != checksum) drift.Add(name);
+        }
+        return drift;
+    }
+
+    /// <summary>
+    /// Whether <see cref="ResetVariable"/> authorises wiping <em>this</em> database. A value naming another database is
+    /// a configuration error worth stopping for: whoever set it expected a wipe that is not going to happen.
+    /// </summary>
+    internal static bool ResetAllowed(string? configured, string database)
+    {
+        configured = configured?.Trim();
+        if (string.IsNullOrEmpty(configured)) return false;
+        if (string.Equals(configured, database, StringComparison.Ordinal)) return true;
+
+        throw new InvalidOperationException(
+            $"{ResetVariable} is set, but its value does not name this database. To authorise wiping this database it "
+            + $"must be exactly POSTGRES_DB (\"{database}\"), so that the variable cannot be copied to another host "
+            + "and wipe that one too. Migration file(s) have drifted, so the database was left untouched and the app "
+            + "is not starting.");
+    }
+
+    /// <summary>
+    /// Drops every table so the caller can apply the whole set again. <c>DROP SCHEMA public CASCADE</c> is the whole
+    /// wipe because every object the kit creates lives in <c>public</c>, and it runs on the connection holding the
+    /// advisory lock, which is session-level and so survives the drop. Redis is not touched: cached values expire.
+    /// </summary>
+    private async Task ResetAsync(NpgsqlConnection conn, List<string> drift, int fileCount, CancellationToken ct)
+    {
+        log.LogWarning(
+            "migration file(s) changed after they were applied: {Files}. {Variable} names this database, so every table "
+            + "in \"{Database}\" is being dropped and all {Count} migration(s) applied from scratch. Stored data is lost.",
+            string.Join(", ", drift), ResetVariable, settings.PostgresDb, fileCount);
+
+        await Run(conn, "DROP SCHEMA public CASCADE", ct);
+        await Run(conn, "CREATE SCHEMA public", ct);
+        await Run(conn,
+            "CREATE TABLE IF NOT EXISTS schema_migrations "
+            + "(name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())",
+            ct);
+    }
+
     /// <summary>A file runs once, so an edit to one that has run would never reach this database.</summary>
-    private void Verify(List<Migration> files, Dictionary<string, string> applied)
+    private void Verify(List<Migration> files, Dictionary<string, string> applied, List<string> drift)
     {
         var gone = applied.Keys.Except(files.Select(f => f.Name)).Order(StringComparer.Ordinal).ToList();
         if (gone.Count > 0)
             log.LogWarning("applied migrations that have no file any more: {Names}", string.Join(", ", gone));
 
-        var edited = files
-            .Where(f => applied.TryGetValue(f.Name, out var checksum) && checksum != f.Checksum)
-            .Select(f => f.Name)
-            .ToList();
+        var edited = drift.Where(d => !d.EndsWith("(no longer on disk)", StringComparison.Ordinal)).ToList();
         if (edited.Count == 0) return;
 
         var names = string.Join(", ", edited);
         if (!settings.IsLocal)
             throw new InvalidOperationException(
-                $"Migrations were edited after they ran: {names}. Restore them and put the change in a new file.");
-        log.LogWarning("migrations were edited after they ran: {Names}. Reset the local database to apply them.", names);
+                $"Migrations were edited after they ran: {names}. Restore them and put the change in a new file, or, if "
+                + $"this database is disposable, set {ResetVariable} to its own name to wipe it (docs/database.md).");
+        log.LogWarning(
+            "migrations were edited after they ran: {Names}. Reset the local database (or set {Variable}) to apply them.",
+            names, ResetVariable);
     }
 
     private async Task ApplyAsync(NpgsqlConnection conn, Migration file, CancellationToken ct)

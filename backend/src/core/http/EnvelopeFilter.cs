@@ -3,7 +3,7 @@ using DotnetSvelte.Core.Config;
 namespace DotnetSvelte.Core.Http;
 
 /// <summary>Endpoint metadata: an outside standard fixes this body, so it is not enveloped.</summary>
-public sealed record BareResponse;
+public sealed record BareResponse(string? Reason = null);
 
 /// <summary>
 /// Wraps a successful answer in the envelope. It is added once, to the API group, so an endpoint just returns its DTO.
@@ -31,6 +31,9 @@ public sealed class EnvelopeFilter : IEndpointFilter
 
 public static class EnvelopeExtensions
 {
-    public static TBuilder ExcludeFromEnvelope<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
-        builder.WithMetadata(new BareResponse());
+    /// <param name="builder">The endpoint.</param>
+    /// <param name="reason">Why it answers outside the envelope; it reaches the specification and the generated docs.</param>
+    public static TBuilder ExcludeFromEnvelope<TBuilder>(this TBuilder builder, string? reason = null)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(new BareResponse(reason));
 }

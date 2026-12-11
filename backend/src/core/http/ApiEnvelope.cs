@@ -4,7 +4,7 @@ using DotnetSvelte.Core.Errors;
 namespace DotnetSvelte.Core.Http;
 
 /// <summary>
-/// The shape of every JSON answer under <c>/api/v1</c> (docs/api-contract.md). Handlers never build it:
+/// The shape of every JSON answer under <c>/api/v1</c> (docs/frontend/api-contract.md). Handlers never build it:
 /// <see cref="EnvelopeFilter"/> wraps what they return, and <c>ErrorHandlingMiddleware</c> writes failures.
 /// </summary>
 public sealed record ApiEnvelope(string Code, object? Data, ResponseMeta Meta)

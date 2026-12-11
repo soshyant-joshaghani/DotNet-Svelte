@@ -35,6 +35,11 @@ x-prod-app-config: &prod-app-config
   PROJECT_NAME: dotnet-svelte
   FRONTEND_HOST: https://${DOMAIN}
   BACKEND_CORS_ORIGINS: https://${DOMAIN},https://api.${DOMAIN}
+  # One proxy hop (Traefik). Behind a CDN as well, set TRUSTED_PROXY_HOPS=2 so the API reads the
+  # client address from the right position in X-Forwarded-For.
+  TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+  # Empty everywhere that keeps its data. A disposable host sets it to POSTGRES_DB (docs/database.md).
+  DB_RESET_ON_MIGRATION_CHANGE: ${DB_RESET_ON_MIGRATION_CHANGE:-}
   # /docs, /sdoc and the OpenAPI document are hidden in production unless this is true.
   EXPOSE_API_DOCS: ${EXPOSE_API_DOCS:-false}
   SECRET_KEY: ${SECRET_KEY?Variable not set}

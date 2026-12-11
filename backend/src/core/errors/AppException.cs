@@ -19,12 +19,28 @@ public sealed class AppException(
     public IReadOnlyDictionary<string, object?>? Details { get; } = details;
     public bool BearerChallenge { get; } = bearerChallenge;
 
-    public static AppException BadRequest(string detail, string? code = null) => new(400, detail, code);
+    public static AppException BadRequest(string detail, string? code = null, string? field = null,
+        IReadOnlyDictionary<string, object?>? details = null) => new(400, detail, code, field, details);
+
     public static AppException NotAuthenticated() => new(401, "Not authenticated", bearerChallenge: true);
+
     public static AppException InvalidCredentials() => new(401, "Could not validate credentials", bearerChallenge: true);
-    public static AppException Forbidden(string detail) => new(403, detail);
-    public static AppException NotFound(string detail) => new(404, detail);
-    public static AppException Conflict(string detail, string? code = null) => new(409, detail, code);
-    public static AppException Invalid(string detail, string? field = null) => new(422, detail, field: field);
-    public static AppException Unavailable(string detail) => new(503, detail);
+
+    public static AppException Forbidden(string detail, string? code = null, string? field = null,
+        IReadOnlyDictionary<string, object?>? details = null) => new(403, detail, code, field, details);
+
+    public static AppException NotFound(string detail, string? code = null, string? field = null,
+        IReadOnlyDictionary<string, object?>? details = null) => new(404, detail, code, field, details);
+
+    public static AppException Conflict(string detail, string? code = null, string? field = null,
+        IReadOnlyDictionary<string, object?>? details = null) => new(409, detail, code, field, details);
+
+    public static AppException Invalid(string detail, string? code = null, string? field = null,
+        IReadOnlyDictionary<string, object?>? details = null) => new(422, detail, code, field, details);
+
+    public static AppException TooManyRequests(string detail, string? code = null, string? field = null,
+        IReadOnlyDictionary<string, object?>? details = null) => new(429, detail, code, field, details);
+
+    public static AppException Unavailable(string detail, string? code = null, string? field = null,
+        IReadOnlyDictionary<string, object?>? details = null) => new(503, detail, code, field, details);
 }

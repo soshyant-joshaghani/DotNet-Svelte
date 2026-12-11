@@ -11,6 +11,16 @@ public sealed class User
     public bool IsSuperuser { get; set; }
     public string? FullName { get; set; }
     public string HashedPassword { get; set; } = "";
+
+    /// <summary>
+    /// Every token carries the stamp the user had when it was issued and is refused once it differs, so changing the
+    /// password or deactivating the account ends every session at once, without a server-side token list.
+    /// </summary>
+    public string SecurityStamp { get; set; } = NewStamp();
+
+    public static string NewStamp() => Guid.NewGuid().ToString("N");
+
+    public void RotateStamp() => SecurityStamp = NewStamp();
 }
 
 public sealed class UserMap : IEntityTypeConfiguration<User>
@@ -25,6 +35,7 @@ public sealed class UserMap : IEntityTypeConfiguration<User>
         b.Property(u => u.IsSuperuser).HasColumnName("is_superuser");
         b.Property(u => u.FullName).HasColumnName("full_name").HasMaxLength(255);
         b.Property(u => u.HashedPassword).HasColumnName("hashed_password").IsRequired();
+        b.Property(u => u.SecurityStamp).HasColumnName("security_stamp").HasMaxLength(64).IsRequired();
         b.HasIndex(u => u.Email).IsUnique().HasDatabaseName("ix_user_email");
     }
 }

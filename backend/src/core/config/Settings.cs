@@ -14,6 +14,11 @@ public sealed class Settings
     public bool ExposeApiDocs { get; init; }
     public IReadOnlyList<string> BackendCorsOrigins { get; init; } = [];
     public string ProjectName { get; init; } = "dotnet-svelte";
+    /// <summary>
+    /// How many reverse proxies sit in front of the API (Traefik is one). The client address is read that many entries
+    /// from the right of <c>X-Forwarded-For</c>; 0 ignores the header and trusts the socket.
+    /// </summary>
+    public int TrustedProxyHops { get; init; } = 1;
 
     public string PostgresServer { get; init; } = "localhost";
     public int PostgresPort { get; init; } = 5432;
@@ -71,6 +76,7 @@ public sealed class Settings
             BackendCorsOrigins = Str("BACKEND_CORS_ORIGINS", "")
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             ProjectName = Str("PROJECT_NAME", "dotnet-svelte"),
+            TrustedProxyHops = Math.Clamp(Int("TRUSTED_PROXY_HOPS", 1), 0, 8),
             PostgresServer = Str("POSTGRES_SERVER", "localhost"),
             PostgresPort = Int("POSTGRES_PORT", 5432),
             PostgresUser = Str("POSTGRES_USER", "postgres"),

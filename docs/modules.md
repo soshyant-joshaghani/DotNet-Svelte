@@ -4,7 +4,7 @@
 |-------|------|
 | `apps/sample` | Canonical notes example |
 | `base/auth`, `base/users` | Login, session, user records |
-| `system` | Health and private dev routes |
+| `system` | Health (`/utils/health-check`, `/utils/ready`) and private dev routes |
 
 Paths: `backend/src/modules/{apps,base,system}`, `backend/src/core`, and `backend/worker`.
 

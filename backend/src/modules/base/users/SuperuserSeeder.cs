@@ -8,6 +8,7 @@ public sealed class SuperuserSeeder(IServiceProvider services, Settings settings
 {
     public async Task StartAsync(CancellationToken ct)
     {
+        PasswordHasher.WarmUp();
         using var scope = services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
         if (await users.GetByEmailAsync(settings.FirstSuperuser) is not null) return;

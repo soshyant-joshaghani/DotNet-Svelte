@@ -103,4 +103,55 @@ public class JobTests
         Assert.Equal(checksum, DbMigrationService.Checksum("﻿SELECT 1;\r\nSELECT 2;\r\n"));
         Assert.NotEqual(checksum, DbMigrationService.Checksum("SELECT 1;\nSELECT 3;\n"));
     }
+
+    [Fact]
+    public async Task TheJobsLogScope_CarriesTheRequestThatQueuedIt()
+    {
+        var requestId = Guid.NewGuid();
+        var log = new CapturingLogger<JobProcessor>();
+        var payload = JsonSerializer.Serialize(
+            new JobMessage("job-7", "ping", JsonSerializer.SerializeToElement(new { message = "hi" }), DateTime.UtcNow)
+            {
+                RequestId = requestId,
+            },
+            Json.Options);
+
+        await new JobProcessor(new FakeTasks(), log).ProcessAsync(payload);
+
+        Assert.Equal($"request_id={requestId} job_id=job-7", Assert.Single(log.Scopes)!.ToString());
+    }
+
+    [Fact]
+    public async Task AJobWithoutARequest_StillGetsAScope()
+    {
+        var log = new CapturingLogger<JobProcessor>();
+
+        await new JobProcessor(new FakeTasks(), log).ProcessAsync(Payload());
+
+        Assert.StartsWith("request_id=- job_id=job-1", Assert.Single(log.Scopes)!.ToString());
+    }
+
+    [Fact]
+    public void TheRequestId_TravelsInTheMessageAndSurvivesARetry()
+    {
+        var id = Guid.NewGuid();
+        var message = new JobMessage("j", "ping", JsonSerializer.SerializeToElement(new { }), DateTime.UtcNow) { RequestId = id };
+
+        var json = JsonSerializer.Serialize(message, Json.Options);
+        Assert.Contains($"\"request_id\":\"{id}\"", json);
+        Assert.Equal(id, JsonSerializer.Deserialize<JobMessage>(json, Json.Options)!.RequestId);
+        Assert.Equal(id, (message with { Attempt = 1 }).RequestId);
+        // Optional on the wire: a job from another FoxG backend has none, and the field is left out when absent.
+        Assert.DoesNotContain("request_id", JsonSerializer.Serialize(message with { RequestId = null }, Json.Options));
+    }
+
+    [Fact]
+    public void EnqueuedJobs_TakeTheIdOfTheRunningRequest()
+    {
+        var id = DotnetSvelte.Core.Http.RequestId.Begin();
+
+        var job = RedisJobQueue.Build("ping", new { message = "x" });
+
+        Assert.Equal(id, job.RequestId);
+    }
 }

@@ -131,6 +131,37 @@ public class EnvelopeTests(TestApp app) : IClassFixture<TestApp>
         Assert.DoesNotContain("\"meta\"", SchemaOf("/api/v1/base/login/access-token", "post").GetRawText());
     }
 
+    [Fact]
+    public async Task Specification_DeclaresTheBusinessErrorsOfARoute_AndTheCodeCatalogue()
+    {
+        var spec = await (await app.CreateClient().GetAsync("/api/v1/openapi.json")).BodyAsync();
+
+        var login = spec.GetProperty("paths").GetProperty("/api/v1/base/login/access-token").GetProperty("post");
+        var declared = login.GetProperty("x-error-codes").EnumerateArray()
+            .Select(e => (e.GetProperty("code").GetString(), e.GetProperty("status").GetInt32())).ToList();
+        Assert.Contains(("AUTH_TOO_MANY_ATTEMPTS", 429), declared);
+        Assert.Contains("AUTH_TOO_MANY_ATTEMPTS", login.GetProperty("responses").GetProperty("429")
+            .GetProperty("description").GetString());
+        Assert.True(login.TryGetProperty("x-raw-response", out _));
+
+        var codes = spec.GetProperty("x-response-codes").EnumerateArray().Select(c => c.GetString()).ToList();
+        Assert.Contains("SYSTEM_NOT_READY", codes);
+        Assert.Contains("TOO_MANY_REQUESTS", codes);
+        Assert.Contains("USER_EMAIL_TAKEN", codes);
+    }
+
+    [Theory]
+    [InlineData("--openapi", "out.json", true, "out.json")]
+    [InlineData("--openapi", null, true, "openapi.json")]
+    [InlineData("--other", null, false, "")]
+    public void TheDumpCommand_IsRequestedByTheFlag(string flag, string? path, bool requested, string expected)
+    {
+        string[] args = path is null ? [flag] : [flag, path];
+
+        Assert.Equal(requested, DotnetSvelte.Core.OpenApi.OpenApiDumpCommand.IsRequested(args, out var found));
+        Assert.Equal(expected, found);
+    }
+
     private Task<HttpResponseMessage> LoginAsync(string email, string password) =>
         app.CreateClient().PostAsync("/api/v1/base/login/access-token", new FormUrlEncodedContent(
             new Dictionary<string, string> { ["username"] = email, ["password"] = password }));

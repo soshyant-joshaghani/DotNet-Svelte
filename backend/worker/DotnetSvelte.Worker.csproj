@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>DotnetSvelte.Worker</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <StartupObject>DotnetSvelte.Worker.WorkerProgram</StartupObject>
   </PropertyGroup>
 

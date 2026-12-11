@@ -1,7 +1,8 @@
 import { ApiError } from '$lib/modules/base/utils/api-error';
+import type { ResponseCode } from '$lib/api/schema';
 
 type Envelope = {
-	code: string;
+	code: ResponseCode;
 	data: unknown;
 	meta: { message?: string; request_id?: string };
 };

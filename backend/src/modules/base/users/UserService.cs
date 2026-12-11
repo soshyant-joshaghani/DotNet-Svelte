@@ -25,7 +25,7 @@ public sealed class UserService(IUserRepository users, INoteRepository notes)
             Email = data.Email,
             IsActive = data.IsActive,
             IsSuperuser = data.IsSuperuser,
-            FullName = data.FullName,
+            FullName = Validate.PersonName(data.FullName),
             HashedPassword = PasswordHasher.Hash(data.Password),
         };
         await users.AddAsync(user);
@@ -53,9 +53,17 @@ public sealed class UserService(IUserRepository users, INoteRepository notes)
                 throw AppException.Conflict("User with this email already exists", UserResponseCodes.EmailTaken);
             user.Email = data.Email;
         }
-        if (data.Password is not null) user.HashedPassword = PasswordHasher.Hash(data.Password);
-        if (data.FullNameProvided) user.FullName = data.FullName;
-        if (data.IsActive is { } active) user.IsActive = active;
+        if (data.Password is not null)
+        {
+            user.HashedPassword = PasswordHasher.Hash(data.Password);
+            user.RotateStamp(); // every token issued under the old password stops working
+        }
+        if (data.FullNameProvided) user.FullName = Validate.PersonName(data.FullName);
+        if (data.IsActive is { } active)
+        {
+            if (user.IsActive && !active) user.RotateStamp(); // a deactivated user's open sessions end now
+            user.IsActive = active;
+        }
         if (data.IsSuperuser is { } superuser) user.IsSuperuser = superuser;
 
         await users.SaveAsync(user);

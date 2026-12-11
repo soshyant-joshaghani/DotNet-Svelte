@@ -3,7 +3,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using DotnetSvelte.Core.Cache;
 using DotnetSvelte.Core.Db;
+using DotnetSvelte.Core.Health;
 using DotnetSvelte.Core.Jobs;
+using DotnetSvelte.Core.RateLimit;
+using DotnetSvelte.Core.Security;
 using DotnetSvelte.Modules.Apps.Sample;
 using DotnetSvelte.Modules.Base.Users;
 using Microsoft.AspNetCore.Hosting;
@@ -82,8 +85,21 @@ public sealed class FakeJobQueue : IJobQueue
     }
 }
 
+public sealed class FakeProbe(string name, bool critical, string status = HealthStatus.Ok) : IHealthProbe
+{
+    public string Name => name;
+    public bool Critical => critical;
+    public string Status { get; set; } = status;
+    public bool Throws { get; set; }
+
+    public Task<ProbeResult> CheckAsync(CancellationToken ct) =>
+        Throws ? throw new InvalidOperationException("probe failed") : Task.FromResult(new ProbeResult(Status, "detail"));
+}
+
 public class TestApp : WebApplicationFactory<Program>
 {
+    static TestApp() => PasswordHasher.UseTestCost(4); // BCrypt's slowness is most of a run otherwise
+
     public const string AdminEmail = "admin@example.com";
     public const string AdminPassword = "Test-admin-password-1";
 
@@ -91,6 +107,10 @@ public class TestApp : WebApplicationFactory<Program>
     public FakeNoteRepository Notes { get; } = new();
     public InMemoryCache Cache { get; } = new();
     public FakeJobQueue Jobs { get; } = new();
+    public InMemoryRateLimiter Limiter { get; } = new(TimeProvider.System);
+    public FakeProbe Database { get; } = new("database", critical: true);
+    public FakeProbe Redis { get; } = new("redis", critical: false);
+    public FakeProbe Worker { get; } = new("worker", critical: false);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -106,10 +126,16 @@ public class TestApp : WebApplicationFactory<Program>
             services.RemoveAll<INoteRepository>();
             services.RemoveAll<ICache>();
             services.RemoveAll<IJobQueue>();
+            services.RemoveAll<IRateLimiter>();
+            services.RemoveAll<IHealthProbe>();
             services.AddSingleton<IUserRepository>(Users);
             services.AddSingleton<INoteRepository>(Notes);
             services.AddSingleton<ICache>(Cache);
             services.AddSingleton<IJobQueue>(Jobs);
+            services.AddSingleton<IRateLimiter>(Limiter);
+            services.AddSingleton<IHealthProbe>(Database);
+            services.AddSingleton<IHealthProbe>(Redis);
+            services.AddSingleton<IHealthProbe>(Worker);
         });
     }
 
@@ -121,7 +147,7 @@ public class TestApp : WebApplicationFactory<Program>
             Email = email,
             IsActive = active,
             IsSuperuser = superuser,
-            HashedPassword = DotnetSvelte.Core.Security.PasswordHasher.Hash(password),
+            HashedPassword = PasswordHasher.Hash(password),
         };
         await Users.AddAsync(user);
         return user;

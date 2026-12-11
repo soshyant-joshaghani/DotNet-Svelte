@@ -20,6 +20,13 @@ public static class JobProtocol
 
 public sealed record JobMessage(string Id, string Task, JsonElement Args, DateTime EnqueuedAt)
 {
+    /// <summary>
+    /// The id of the request that enqueued the job (its <c>X-Correlation-Id</c>), so the worker's log lines for the job
+    /// can be joined to the request's. Optional: a job queued by another FoxG backend, or outside a request, has none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? RequestId { get; init; }
+
     /// <summary>How many times the job has failed.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Attempt { get; init; }

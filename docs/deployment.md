@@ -15,6 +15,8 @@ Set these in `.env` before the first start:
 | `ACME_EMAIL` | Where Let's Encrypt writes if a certificate cannot be renewed. |
 | `SECRET_KEY` | At least 32 random characters: `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `FIRST_SUPERUSER_PASSWORD`, `POSTGRES_PASSWORD` | Your own. The API refuses to start with an example one. |
+| `TRUSTED_PROXY_HOPS` | `1` (the default). How many proxies sit in front of the API. The client address is read that many entries from the **right** of `X-Forwarded-For`, the part the proxies wrote, so a caller cannot choose its own address and so defeat the per-address login limit. `1` is Traefik alone, `2` a CDN in front of it, `0` ignores the header and trusts the socket. |
+| `DB_RESET_ON_MIGRATION_CHANGE` | Empty (the default). **Disposable environments only.** Set to the value of `POSTGRES_DB` and a start that finds a migration file changed since it was applied drops every table and applies the files from scratch, instead of refusing to start. Never set it where the data matters. See [database.md](database.md). |
 
 Remote commands use `__ctrl__/servers.json` and the example files under `__ctrl__/safe/`. Real keys stay gitignored.
 

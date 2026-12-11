@@ -103,7 +103,7 @@ public class AuthTests : IClassFixture<TestApp>
     public async Task Me_WithTokenSignedByOtherKey_Returns401()
     {
         var foreign = new JwtTokenService(new Settings { SecretKey = "another-secret" })
-            .Create(Guid.NewGuid(), TimeSpan.FromMinutes(5));
+            .Create(Guid.NewGuid(), "stamp", TimeSpan.FromMinutes(5));
         var client = _app.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", foreign);
 
@@ -117,7 +117,7 @@ public class AuthTests : IClassFixture<TestApp>
     {
         var admin = _app.Users.Items.First(u => u.Email == TestApp.AdminEmail);
         var settings = new Settings { SecretKey = "test-secret-key-not-for-production" };
-        var expired = new JwtTokenService(settings).Create(admin.Id, TimeSpan.FromMinutes(-1));
+        var expired = new JwtTokenService(settings).Create(admin.Id, admin.SecurityStamp, TimeSpan.FromMinutes(-1));
         var client = _app.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", expired);
 
@@ -156,7 +156,7 @@ public class AuthTests : IClassFixture<TestApp>
         var tokens = new JwtTokenService(new Settings { SecretKey = "changethis" });
         var id = Guid.NewGuid();
 
-        Assert.Equal(id, tokens.Validate(tokens.Create(id, TimeSpan.FromMinutes(1))));
+        Assert.Equal(new TokenClaims(id, "stamp-1"), tokens.Validate(tokens.Create(id, "stamp-1", TimeSpan.FromMinutes(1))));
         Assert.Null(tokens.Validate("a.b.c"));
     }
 }

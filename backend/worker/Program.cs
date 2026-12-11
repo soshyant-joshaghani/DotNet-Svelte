@@ -14,7 +14,11 @@ public static class WorkerProgram
 
         var settings = Settings.From(builder.Configuration);
         builder.Services.AddSingleton(settings);
-        builder.Services.AddSingleton(new RedisConnection(settings, commandTimeoutMs: 10_000));
+        // Scopes carry the request id of the request that queued a job onto the job's log lines.
+        builder.Logging.AddSimpleConsole(o => o.IncludeScopes = true);
+        // The shared connection (the heartbeat). The job consumer opens its own, because its claim blocks.
+        builder.Services.AddSingleton(new RedisConnection(settings));
+        builder.Services.AddHostedService<WorkerHeartbeat>();
         builder.Services.AddSingleton<IJobTasks, JobTasks>();
         builder.Services.AddSingleton<JobProcessor>();
         builder.Services.AddHostedService<JobWorker>();

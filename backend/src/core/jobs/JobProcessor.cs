@@ -34,6 +34,9 @@ public sealed class JobProcessor(IJobTasks tasks, ILogger<JobProcessor> log)
             return new JobOutcome.Dead(payload);
         }
         if (job.NotBefore > DateTime.UtcNow) return new JobOutcome.NotDue();
+
+        // Everything the task logs carries the id of the request that queued it, and the job's own id.
+        using var scope = log.BeginScope("request_id={RequestId} job_id={JobId}", job.RequestId?.ToString() ?? "-", job.Id);
         if (!tasks.TryGet(job.Task, out var run))
         {
             log.LogError("job {Id} has unknown task {Task}; moved to {Dead}", job.Id, job.Task, JobProtocol.DeadKey);

@@ -2,9 +2,11 @@ using DotnetSvelte.Core.Cache;
 using DotnetSvelte.Core.Config;
 using DotnetSvelte.Core.Db;
 using DotnetSvelte.Core.Errors;
+using DotnetSvelte.Core.Health;
 using DotnetSvelte.Core.Http;
 using DotnetSvelte.Core.Jobs;
 using DotnetSvelte.Core.OpenApi;
+using DotnetSvelte.Core.RateLimit;
 using DotnetSvelte.Core.Security;
 using DotnetSvelte.Modules.Apps.Sample;
 using DotnetSvelte.Modules.Base.Auth;
@@ -39,12 +41,19 @@ public static class Bootstrap
         services.AddSingleton(sp => new RedisConnection(sp.GetRequiredService<Settings>()));
         services.AddSingleton<ICache, RedisCache>();
         services.AddSingleton<IJobQueue, RedisJobQueue>();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IRateLimiter, RedisRateLimiter>();
         services.AddSingleton<JwtTokenService>();
 
         services.AddDbContext<AppDbContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<Settings>().ConnectionString));
         services.AddHostedService<DbMigrationService>();
         services.AddScoped<IUserRepository, EfUserRepository>();
         services.AddScoped<INoteRepository, EfNoteRepository>();
+
+        services.AddScoped<IHealthProbe, DatabaseProbe>();
+        services.AddScoped<IHealthProbe, RedisProbe>();
+        services.AddScoped<IHealthProbe, WorkerProbe>();
+        services.AddScoped<HealthService>();
 
         services.AddScoped<AuthService>();
         services.AddScoped<UserService>();
@@ -59,6 +68,8 @@ public static class Bootstrap
         var settings = app.Services.GetRequiredService<Settings>();
         settings.EnsureSecure();
 
+        // First, so every later middleware sees the real caller address (TRUSTED_PROXY_HOPS).
+        app.UseTrustedForwarding(settings);
         app.UseMiddleware<RequestIdMiddleware>();
         app.UseMiddleware<ErrorHandlingMiddleware>();
         app.UseCors();

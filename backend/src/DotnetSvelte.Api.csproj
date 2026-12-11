@@ -6,7 +6,20 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>DotnetSvelte</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The OpenAPI document reads this file, so a doc comment on a request or response record becomes its description
+         in the specification and the generated TypeScript. CS1591 is off: a comment is worth having where it
+         explains something, not on every public member. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
   </PropertyGroup>
+
+  <!-- Only so the test suite can lower the BCrypt work factor (PasswordHasher.UseTestCost) and reach the migration
+       decision logic. There is deliberately no setting or environment variable for the cost, so a deployed app cannot
+       reach a weak one by misconfiguration. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="DotnetSvelte.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />

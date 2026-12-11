@@ -11,6 +11,7 @@ __ctrl__\dotnet-svelte-ctrl.bat <command>
 | `dev stop all` | Stop host apps and compose |
 | `test all` | Backend and frontend tests |
 | `app create <name>` | Module stub (backend and frontend) |
+| `api types` | Regenerate `docs/frontend/api-endpoints.md` and `frontend/src/lib/api/schema.ts` from the backend's OpenAPI document (no database needed); `api spec --out PATH` writes just the document |
 | `prod start` / `prod stop` | Production compose |
 | `logs` | Host and production logs |
 | `flatten` / `restore-flat` | Single-root git history |
